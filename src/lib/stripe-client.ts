@@ -7,9 +7,9 @@ const MAX_RETRIES = 3;
 const RETRY_DELAYS = [1000, 2000, 4000];
 const TIMEOUT_MS = 30_000;
 
-type Method = "GET" | "POST" | "DELETE";
+export type Method = "GET" | "POST" | "DELETE" | "PUT" | "PATCH";
 
-/** Stripe uses form-encoded bodies and Basic auth (key as username) */
+/** Bearer auth with the account's secret key. */
 function buildHeaders(key: string): Record<string, string> {
   return {
     Authorization: `Bearer ${key}`,
@@ -17,18 +17,31 @@ function buildHeaders(key: string): Record<string, string> {
   };
 }
 
-/** Encode object as x-www-form-urlencoded (supports nested objects with Stripe's bracket notation) */
-function encodeForm(data: Record<string, unknown>, prefix = ""): string {
+/**
+ * Encode an object as x-www-form-urlencoded using Stripe's bracket notation.
+ * Used for BOTH request bodies and query strings so nested objects and arrays
+ * (e.g. `metadata[order_id]`, `expand[]`) work identically everywhere.
+ *
+ * Keys that already contain Stripe bracket notation (e.g. "metadata[order_id]"
+ * passed verbatim from `-d`) are preserved as-is.
+ */
+export function encodeForm(data: Record<string, unknown>, prefix = ""): string {
   const parts: string[] = [];
   for (const [key, val] of Object.entries(data)) {
     if (val === undefined || val === null) continue;
     const fullKey = prefix ? `${prefix}[${key}]` : key;
-    if (typeof val === "object" && !Array.isArray(val)) {
-      parts.push(encodeForm(val as Record<string, unknown>, fullKey));
-    } else if (Array.isArray(val)) {
+    if (Array.isArray(val)) {
+      // If the key already ends in [] (e.g. a verbatim "expand[]" from -d), keep it.
+      const arrKey = fullKey.endsWith("[]") ? fullKey : `${fullKey}[]`;
       for (const item of val) {
-        parts.push(`${encodeURIComponent(fullKey)}[]=${encodeURIComponent(String(item))}`);
+        if (item && typeof item === "object") {
+          parts.push(encodeForm(item as Record<string, unknown>, arrKey));
+        } else {
+          parts.push(`${encodeURIComponent(arrKey)}=${encodeURIComponent(String(item))}`);
+        }
       }
+    } else if (typeof val === "object") {
+      parts.push(encodeForm(val as Record<string, unknown>, fullKey));
     } else {
       parts.push(`${encodeURIComponent(fullKey)}=${encodeURIComponent(String(val))}`);
     }
@@ -36,18 +49,19 @@ function encodeForm(data: Record<string, unknown>, prefix = ""): string {
   return parts.filter(Boolean).join("&");
 }
 
-async function request(method: Method, path: string, opts: { params?: Record<string, string>; body?: Record<string, unknown> } = {}): Promise<unknown> {
+interface RequestOptions {
+  query?: Record<string, unknown>;
+  body?: Record<string, unknown>;
+}
+
+async function request(method: Method, path: string, opts: RequestOptions = {}): Promise<unknown> {
   const account = getCurrentAccount();
   const key = getAccountKey(account);
 
   let url = `${BASE}${path}`;
-  if (opts.params) {
-    const filtered = Object.fromEntries(
-      Object.entries(opts.params).filter(([, v]) => v !== undefined && v !== ""),
-    );
-    if (Object.keys(filtered).length > 0) {
-      url += `?${new URLSearchParams(filtered).toString()}`;
-    }
+  if (opts.query && Object.keys(opts.query).length > 0) {
+    const qs = encodeForm(opts.query);
+    if (qs) url += `?${qs}`;
   }
 
   const headers = buildHeaders(key);
@@ -57,7 +71,7 @@ async function request(method: Method, path: string, opts: { params?: Record<str
     signal: AbortSignal.timeout(TIMEOUT_MS),
   };
 
-  if (opts.body && method === "POST") {
+  if (opts.body && Object.keys(opts.body).length > 0 && method !== "GET") {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
     fetchOpts.body = encodeForm(opts.body);
   }
@@ -79,7 +93,8 @@ async function request(method: Method, path: string, opts: { params?: Record<str
     if (!res.ok) {
       const err = data as any;
       const msg = err?.error?.message ?? err?.message ?? res.statusText;
-      throw new CliError(res.status, `[${account}] ${res.status}: ${msg}`);
+      const param = err?.error?.param ? ` (param: ${err.error.param})` : "";
+      throw new CliError(res.status, `[${account}] ${res.status}: ${msg}${param}`);
     }
 
     return data;
@@ -89,13 +104,17 @@ async function request(method: Method, path: string, opts: { params?: Record<str
 }
 
 export const stripe = {
-  get(path: string, params?: Record<string, string>) {
-    return request("GET", path, { params });
+  /** Arbitrary request — used by generated commands and the raw `api` command. */
+  request(method: Method, path: string, opts: RequestOptions = {}) {
+    return request(method, path, opts);
   },
-  post(path: string, body?: Record<string, unknown>) {
-    return request("POST", path, { body });
+  get(path: string, query?: Record<string, unknown>) {
+    return request("GET", path, { query });
   },
-  delete(path: string) {
-    return request("DELETE", path);
+  post(path: string, body?: Record<string, unknown>, query?: Record<string, unknown>) {
+    return request("POST", path, { body, query });
+  },
+  delete(path: string, query?: Record<string, unknown>) {
+    return request("DELETE", path, { query });
   },
 };

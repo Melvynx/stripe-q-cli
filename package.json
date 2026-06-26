@@ -1,14 +1,15 @@
 {
   "name": "stripe-q-cli",
-  "version": "0.1.0",
-  "description": "CLI for the stripe-q API",
+  "version": "1.0.0",
+  "description": "Multi-account Stripe CLI with full Stripe API coverage, generated from Stripe's OpenAPI spec",
   "type": "module",
   "bin": {
-    "stripe-q-cli": "./dist/index.js"
+    "stripe-q-cli": "./dist/stripe-q-cli.js"
   },
   "scripts": {
-    "build": "bun build src/index.ts --outfile dist/index.js --target bun",
-    "dev": "bun run src/index.ts"
+    "build": "bun build src/index.ts --outfile dist/stripe-q-cli.js --target bun",
+    "dev": "bun run src/index.ts",
+    "generate": "bun run scripts/generate-manifest.ts"
   },
   "dependencies": {
     "commander": "^13.0.0",

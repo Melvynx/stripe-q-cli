@@ -43,8 +43,8 @@ export class CliError extends Error {
 
 /** Suggestion map for common HTTP status codes */
 const SUGGESTIONS: Record<number, string> = {
-  401: "Check your token: stripe-q-cli auth test",
-  403: "Insufficient permissions. Check your API token scope.",
+  401: "Invalid API key. Check it with: stripe-q-cli accounts list",
+  403: "Insufficient permissions. Check your API key's scope/restrictions.",
   404: "Resource not found. Verify the ID.",
   429: "Rate limited. Wait a moment and try again.",
   500: "Server error. Try again later.",
