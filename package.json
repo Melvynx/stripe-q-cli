@@ -1,6 +1,6 @@
 {
   "name": "stripe-q-cli",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Multi-account Stripe CLI with full Stripe API coverage, generated from Stripe's OpenAPI spec",
   "type": "module",
   "bin": {
